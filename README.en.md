@@ -51,8 +51,8 @@ Click **Paper2HTML** in the DSH Web sidebar to open the paper library (no comman
   PDF path or arXiv link), and "刷新" reloads the list.
 - **Toolbar**: search by title (press `/` to focus), filter by theme (All / Dark Lab / Clean Paper / Neon Tech),
   sort by time or page count.
-- **Cards**: theme gradient bar + title + theme/pages/size/created/annotation count; actions: open reader,
-  copy link, copy file path.
+- **Cards**: theme gradient bar + title + theme/pages/size/created/annotation count; actions: open reader
+  (opens in an in-panel overlay, matching the DSH desktop window which denies popups), copy link, copy file path.
 - Follows the DSH light/dark theme (light by default, dark pushed by the client); collapses to one column on
   narrow screens. Data comes from `$DSH_HOME/paper2html/exports` and the local annotation store — the page makes
   no external requests.

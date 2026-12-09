@@ -161,9 +161,27 @@
     position: fixed; left: 50%; bottom: 28px; transform: translate(-50%, 14px);
     background: var(--panel); color: var(--text); border: 1px solid var(--line);
     border-radius: 999px; padding: 10px 18px; font-size: 13px; box-shadow: var(--shadow);
-    z-index: 50; opacity: 0; pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease;
+    z-index: 70; opacity: 0; pointer-events: none; transition: opacity 0.2s ease, transform 0.2s ease;
     max-width: min(90vw, 560px); text-align: center;
   }
+  /* 阅读页在面板内打开：DSH 桌面窗口禁用 window.open / target=_blank，
+     所以阅读页用覆盖层 iframe 打开，不依赖弹出窗口。 */
+  .reader {
+    position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column;
+    background: var(--bg); color: var(--text);
+  }
+  .reader[hidden] { display: none; }
+  .reader-bar {
+    display: flex; align-items: center; gap: 10px; flex: 0 0 auto;
+    padding: 9px 14px; background: var(--panel); border-bottom: 1px solid var(--line);
+  }
+  .reader-title {
+    flex: 1 1 auto; min-width: 0; font-size: 13px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .reader-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
+  .reader-frame { flex: 1 1 auto; width: 100%; border: 0; background: var(--bg); display: block; }
+  body.reader-open { overflow: hidden; }
   .toast.show { opacity: 1; transform: translate(-50%, 0); }
   .toast.warn { border-color: rgba(180, 83, 9, 0.5); color: var(--warn); }
   .toast.ok { border-color: var(--accent); }
@@ -242,6 +260,17 @@
     <div id="p2h-empty" class="empty" hidden></div>
     <div id="p2h-error" class="empty error" hidden></div>
   </main>
+
+  <div id="p2h-reader" class="reader" role="dialog" aria-modal="true" aria-label="论文阅读页" hidden>
+    <div class="reader-bar">
+      <span class="reader-title" id="p2h-reader-title">阅读页</span>
+      <div class="reader-actions">
+        <button class="btn ghost small" id="p2h-reader-copy" type="button">复制链接</button>
+        <button class="btn primary small" id="p2h-reader-close" type="button">关闭</button>
+      </div>
+    </div>
+    <iframe id="p2h-reader-frame" class="reader-frame" title="论文阅读页"></iframe>
+  </div>
 
   <div id="p2h-toast" class="toast" role="status" aria-live="polite"></div>
 </div>
@@ -424,9 +453,15 @@
 
     var actions = make('div', 'card-actions');
     var open = make('a', 'btn primary small', '打开阅读页');
-    open.href = REPO_BASE + '/p/' + encodeURIComponent(id);
-    open.target = '_blank';
-    open.rel = 'noopener';
+    open.href = previewUrl(id);
+    open.setAttribute('data-action', 'open-reader');
+    open.addEventListener('click', function (event) {
+      // DSH 桌面窗口会 deny window.open / target=_blank（只有 https 外链会交给系统浏览器），
+      // 所以默认在面板内用覆盖层打开；带修饰键时保留浏览器原生行为。
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+      event.preventDefault();
+      openReader(entry);
+    });
     actions.appendChild(open);
 
     var copyLink = make('button', 'btn ghost small', '复制链接');
@@ -446,6 +481,31 @@
     actions.appendChild(copyPath);
     card.appendChild(actions);
     return card;
+  }
+
+  var readerEntry = null;
+  function previewUrl(id) { return REPO_BASE + '/p/' + encodeURIComponent(String(id || '')); }
+  function readerIsOpen() { var node = byId('p2h-reader'); return !!(node && !node.hidden); }
+  function openReader(entry) {
+    var overlay = byId('p2h-reader');
+    var frame = byId('p2h-reader-frame');
+    var label = byId('p2h-reader-title');
+    if (!overlay || !frame) return;
+    readerEntry = entry || null;
+    if (label) label.textContent = String((entry && (entry.title || entry.name)) || '阅读页');
+    frame.src = previewUrl(entry && entry.id);
+    overlay.hidden = false;
+    document.body.classList.add('reader-open');
+    var closeButton = byId('p2h-reader-close');
+    if (closeButton) closeButton.focus();
+  }
+  function closeReader() {
+    var overlay = byId('p2h-reader');
+    var frame = byId('p2h-reader-frame');
+    if (overlay) overlay.hidden = true;
+    if (frame) frame.src = 'about:blank';
+    readerEntry = null;
+    document.body.classList.remove('reader-open');
   }
 
   function copyText(text, okMessage) {
@@ -605,6 +665,19 @@
     var convert = byId('p2h-convert');
     if (convert) convert.addEventListener('click', openConvertSession);
 
+    var readerClose = byId('p2h-reader-close');
+    if (readerClose) readerClose.addEventListener('click', closeReader);
+    var readerCopy = byId('p2h-reader-copy');
+    if (readerCopy) {
+      readerCopy.addEventListener('click', function () {
+        if (readerEntry && readerEntry.id) {
+          copyText(window.location.origin + previewUrl(readerEntry.id), '链接已复制');
+        } else {
+          toast('没有可复制的链接', 'warn');
+        }
+      });
+    }
+
     var search = byId('p2h-search');
     if (search) {
       search.addEventListener('input', function () {
@@ -634,10 +707,17 @@
         event.preventDefault();
         if (search) search.focus();
       }
-      if (event.key === 'Escape' && document.activeElement === search) {
-        search.value = '';
-        state.query = '';
-        renderGrid();
+      if (event.key === 'Escape') {
+        if (readerIsOpen()) {
+          event.preventDefault();
+          closeReader();
+          return;
+        }
+        if (document.activeElement === search) {
+          search.value = '';
+          state.query = '';
+          renderGrid();
+        }
       }
     });
     window.addEventListener('message', function (event) {

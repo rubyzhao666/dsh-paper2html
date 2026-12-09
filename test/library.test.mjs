@@ -106,10 +106,21 @@ test('GET /paper2html/ 返回论文库单页（内联 CSS/JS、主题/动作桥�
       '@media (max-width: 720px)',
       'skeleton',
       'toast',
+      // 0.5.3：阅读页改为面板内覆盖层打开（桌面窗口禁用了 window.open / target=_blank）
+      'id="p2h-reader"',
+      'id="p2h-reader-frame"',
+      'id="p2h-reader-close"',
+      "setAttribute('data-action', 'open-reader')",
+      'openReader',
+      'closeReader',
+      'reader-open',
     ]
     for (const marker of markers) {
       assert.ok(html.includes(marker), `论文库单页缺少标记：${marker}`)
     }
+    // 打开阅读页不能依赖新窗口：DSH 桌面窗口对 http 地址一律 deny
+    assert.ok(!/target\s*=\s*['"]_blank['"]/i.test(html), '打开阅读页不应使用 target=_blank')
+    assert.ok(!/window\.open\(/i.test(html), '打开阅读页不应依赖 window.open')
     // 前端渲染必须用 textContent，不允许把动态数据拼进 innerHTML
     assert.ok(html.includes('textContent'), '页面应使用 textContent 渲染动态文本')
     assert.ok(!/\.innerHTML\s*=/.test(html), '页面不应把动态内容写入 innerHTML')
